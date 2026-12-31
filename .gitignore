@@ -19,6 +19,7 @@ config.json
 *.crx
 *.pem
 *.zip
+release/
 
 # OS / editor
 .DS_Store
