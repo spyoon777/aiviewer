@@ -28,13 +28,28 @@ const ICONS = {
 
 const ZOOM_STEPS = [0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25];
 const MAX_FILES = 10;
-const isAttachable = f => f.type.startsWith('image/') || f.type === 'application/pdf';
+// Dropped folders also show up in dataTransfer.files, as unreadable entries; leave them out.
+const droppedFiles = data => [...data.items].filter(i => i.kind === 'file' && !i.webkitGetAsEntry()?.isDirectory)
+  .map(i => i.getAsFile()).filter(Boolean);
+
+// A copy of the file held in memory. Chrome lets an AI site's frame read a file picked from disk on this
+// page, but fails the site's upload of it with a network error; a copy uploads normally. Cached so that
+// sending to several panes copies each file once.
+const memoryCopies = new WeakMap();
+function inMemory(file) {
+  if (!memoryCopies.has(file)) {
+    memoryCopies.set(file, file.arrayBuffer().then(data =>
+      new File([data], file.name, { type: file.type, lastModified: file.lastModified })));
+  }
+  return memoryCopies.get(file);
+}
 
 const sites = {};
 const panes = [];
 let savedSites = [];  // site name per pane slot, kept for slots hidden by a smaller layout
 let zoomBySite = {};  // user-chosen zoom per site name; falls back to sites.json "zoom", then 1
 let layout = DEFAULT_LAYOUT;
+let mainComposer;
 const grid = document.getElementById('grid');
 
 const icon = name =>
@@ -97,15 +112,18 @@ function keepRulesTiedToPage(ruleIds) {
     .onDisconnect.addListener(() => keepRulesTiedToPage(ruleIds));
 }
 
-// Auto-growing textarea with image/PDF attachments (button, paste or drop). Enter submits, Shift+Enter adds
+// Auto-growing textarea with file attachments (button, paste or drop). Enter submits, Shift+Enter adds
 // a newline; isComposing guards Korean IME input. onSubmit(text, files) may return false to keep the
-// input (e.g. nothing to send to).
-function setupComposer(root, onSubmit, maxHeight) {
+// input (e.g. nothing to send to). getTargets() gives the panes it sends to, to warn about files their
+// AIs don't take.
+function setupComposer(root, onSubmit, getTargets, maxHeight) {
   const textarea = root.querySelector('textarea');
   const button = root.querySelector('.send-btn');
   const fileInput = root.querySelector('input[type=file]');
   const tray = root.querySelector('.attachments');
+  const notice = root.querySelector('.attach-notice');
   let attachments = [];  // { file, url }
+  let checks = 0;
 
   const update = () => {
     textarea.style.height = 'auto';
@@ -118,13 +136,21 @@ function setupComposer(root, onSubmit, maxHeight) {
       const thumb = document.createElement('div');
       thumb.className = 'thumb';
       thumb.title = a.file.name;
-      if (a.file.type === 'application/pdf') {
+      const showAsDoc = () => {
+        const ext = a.file.name.match(/\.([^.]+)$/)?.[1] ?? '파일';
         thumb.classList.add('doc');
-        thumb.innerHTML = `<b>PDF</b><span></span>`;
+        thumb.querySelector('img')?.remove();
+        thumb.insertAdjacentHTML('afterbegin', '<b></b><span></span>');
+        thumb.querySelector('b').textContent = ext.toUpperCase();
         thumb.querySelector('span').textContent = a.file.name;
-      } else {
+      };
+      if (a.file.type.startsWith('image/')) {
         thumb.innerHTML = `<img alt="">`;
-        thumb.querySelector('img').src = a.url;
+        const img = thumb.querySelector('img');
+        img.addEventListener('error', showAsDoc);  // formats Chrome can't draw, e.g. HEIC
+        img.src = a.url;
+      } else {
+        showAsDoc();
       }
       const remove = document.createElement('button');
       remove.title = '빼기';
@@ -138,12 +164,27 @@ function setupComposer(root, onSubmit, maxHeight) {
       return thumb;
     }));
     update();
+    checkSupport();
+  };
+  // Say right away which AIs won't take which files, before anything is sent.
+  const checkSupport = async (extra = '') => {
+    const check = ++checks;
+    const files = attachments.map(a => a.file);
+    const lines = extra ? [extra] : [];
+    if (files.length) {
+      const results = await Promise.all(getTargets().map(async p => ({ name: p.site.name, rejected: await p.checkFiles(files) })));
+      if (check !== checks) return;  // attachments or targets changed meanwhile
+      for (const { name, rejected } of results) {
+        if (rejected.length) lines.push(`${name}에는 첨부할 수 없습니다: ${rejected.map(f => f.name).join(', ')}`);
+      }
+    }
+    notice.replaceChildren(...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
   };
   const addFiles = files => {
-    for (const file of files) {
-      if (isAttachable(file) && attachments.length < MAX_FILES) attachments.push({ file, url: URL.createObjectURL(file) });
-    }
+    const room = MAX_FILES - attachments.length;
+    attachments.push(...[...files].slice(0, room).map(file => ({ file, url: URL.createObjectURL(file) })));
     renderTray();
+    if (files.length > room) checkSupport(`파일은 한 번에 ${MAX_FILES}개까지 첨부할 수 있어 ${files.length - room}개를 뺐습니다.`);
   };
   const submit = () => {
     const text = textarea.value.trim();
@@ -163,10 +204,9 @@ function setupComposer(root, onSubmit, maxHeight) {
     }
   });
   textarea.addEventListener('paste', e => {
-    const files = [...e.clipboardData.files].filter(isAttachable);
-    if (!files.length) return;
+    if (!e.clipboardData.files.length) return;
     e.preventDefault();
-    addFiles(files);
+    addFiles(e.clipboardData.files);
   });
   root.addEventListener('dragover', e => {
     if (!e.dataTransfer.types.includes('Files')) return;
@@ -181,7 +221,7 @@ function setupComposer(root, onSubmit, maxHeight) {
     e.preventDefault();
     e.stopPropagation();  // keep the page-wide drop handler in init() from adding them again
     root.classList.remove('dragging');
-    addFiles(e.dataTransfer.files);
+    addFiles(droppedFiles(e.dataTransfer));
   });
   root.querySelector('.attach').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
@@ -190,7 +230,7 @@ function setupComposer(root, onSubmit, maxHeight) {
   });
   button.addEventListener('click', submit);
   update();
-  return { addFiles };
+  return { addFiles, checkSupport: () => checkSupport() };
 }
 
 function createPane(slot) {
@@ -201,6 +241,8 @@ function createPane(slot) {
   const status = $('.status');
   const iframe = $('iframe');
   let statusTimer;
+  let composer;
+  const pendingChecks = new Map();  // check id -> resolve
 
   const pane = {
     el,
@@ -208,10 +250,12 @@ function createPane(slot) {
     site: null,
     included: true,
     loginWindowId: null,
-    setStatus(text, kind = '') {
+    setStatus(text, kind = '', detail = '') {
       clearTimeout(statusTimer);
       status.textContent = text;
       status.className = `status ${kind}`;
+      status.title = text;
+      $('.pane-notice span').textContent = detail;
       if (kind === 'ok') statusTimer = setTimeout(() => pane.setStatus(''), 4000);
     },
     setSite(name) {
@@ -225,9 +269,12 @@ function createPane(slot) {
       savedSites[slot] = pane.site?.name ?? null;
       save();
       renderTargets();
+      composer?.checkSupport();
     },
     newChat() {
-      if (pane.site) iframe.src = pane.site.url;
+      if (!pane.site) return;
+      pane.setStatus('');
+      iframe.src = pane.site.url;
     },
     // Sites switch to a mobile layout (no sidebar) in narrow frames; zooming out makes the frame "wider".
     setZoom(z) {
@@ -259,14 +306,50 @@ function createPane(slot) {
       };
       chrome.windows.onRemoved.addListener(onRemoved);
     },
-    send(text, files = []) {
+    post(message) {
+      const { input, send, reject } = pane.site;
+      iframe.contentWindow.postMessage({ ...message, input, send, reject }, new URL(pane.site.url).origin);
+    },
+    // The files this pane's AI is known not to take. Empty if the page doesn't answer (still loading,
+    // sign-in page); the files are checked again when sending.
+    checkFiles(files) {
+      return new Promise(resolve => {
+        const id = crypto.randomUUID();
+        const done = rejected => {
+          pendingChecks.delete(id);
+          resolve(rejected.map(i => files[i]).filter(Boolean));
+        };
+        pendingChecks.set(id, done);
+        setTimeout(done, 1500, []);
+        pane.post({ type: 'aiviewer-check', id, files: files.map(({ name, type }) => ({ name, type })) });
+      });
+    },
+    clearDraft() {
+      pane.focusBefore = document.activeElement;
+      pane.post({ type: 'aiviewer-clear-draft' });
+    },
+    // Clearing a site's editor moves the keyboard focus into its frame; put it back.
+    onDraftCleared() {
+      if (document.activeElement === iframe && pane.focusBefore !== iframe) pane.focusBefore?.focus();
+    },
+    onChecked(id, rejected) {
+      pendingChecks.get(id)?.(rejected);
+    },
+    async send(text, files = []) {
       if (!pane.site) return;
+      const { site } = pane;
       pane.setStatus('입력 중…', 'busy');
+      if (files.length) {
+        try {
+          files = await Promise.all(files.map(inMemory));
+        } catch {
+          pane.setStatus('파일을 읽지 못함 · 보내지 않음', 'warn', '첨부한 파일을 읽지 못했습니다. 파일이 옮겨지거나 삭제되지 않았는지 확인하고 다시 첨부하세요.');
+          return;
+        }
+        if (pane.site !== site) return;  // switched to another AI meanwhile
+      }
       statusTimer = setTimeout(() => pane.setStatus('응답 없음 · 로그인 상태를 확인하세요', 'warn'), 5000);
-      iframe.contentWindow.postMessage(
-        { type: 'aiviewer-send', text, files, input: pane.site.input, send: pane.site.send },
-        new URL(pane.site.url).origin,
-      );
+      pane.post({ type: 'aiviewer-send', text, files });
     },
     toggleMax() {
       const on = !el.classList.contains('max');
@@ -291,7 +374,8 @@ function createPane(slot) {
   $('.zoom-out').addEventListener('click', () => pane.changeZoom(ZOOM_STEPS.findLast(s => s < pane.zoom - 0.001)));
   $('.zoom-in').addEventListener('click', () => pane.changeZoom(ZOOM_STEPS.find(s => s > pane.zoom + 0.001)));
   $('.zoom-level').addEventListener('click', () => pane.changeZoom(1));
-  setupComposer($('.pane-composer'), (text, files) => pane.send(text, files), 120);
+  $('.pane-notice button').addEventListener('click', () => pane.setStatus(''));
+  composer = setupComposer($('.pane-composer'), (text, files) => pane.send(text, files), () => (pane.site ? [pane] : []), 120);
   return pane;
 }
 
@@ -317,6 +401,7 @@ function renderTargets() {
     });
     box.append(chip);
   }
+  mainComposer?.checkSupport();
 }
 
 function applyLayout(n) {
@@ -350,11 +435,12 @@ async function init() {
   applyLayout(stored.layout ?? DEFAULT_LAYOUT);
 
   const mainInput = document.getElementById('main-input');
-  const mainComposer = setupComposer(document.getElementById('main-composer'), (text, files) => {
-    const targets = panes.filter(p => p.site && p.included);
+  const getTargets = () => panes.filter(p => p.site && p.included);
+  mainComposer = setupComposer(document.getElementById('main-composer'), (text, files) => {
+    const targets = getTargets();
     if (!targets.length) return false;
     targets.forEach(p => p.send(text, files));
-  }, 160);
+  }, getTargets, 160);
   // Files dropped anywhere else on the page would otherwise make Chrome open them in this tab,
   // replacing the viewer; send them to the main composer instead.
   document.addEventListener('dragover', e => {
@@ -363,24 +449,27 @@ async function init() {
   document.addEventListener('drop', e => {
     if (!e.dataTransfer.files.length) return;
     e.preventDefault();
-    mainComposer.addFiles(e.dataTransfer.files);
+    mainComposer.addFiles(droppedFiles(e.dataTransfer));
     mainInput.focus();
   });
   // Same for Ctrl+V while no composer has focus (a composer's own paste handler cancels the event).
   document.addEventListener('paste', e => {
     if (e.defaultPrevented) return;
-    const files = [...e.clipboardData.files].filter(isAttachable);
-    if (!files.length) return;
+    if (!e.clipboardData.files.length) return;
     e.preventDefault();
-    mainComposer.addFiles(files);
+    mainComposer.addFiles(e.clipboardData.files);
     mainInput.focus();
   });
   document.getElementById('new-all').addEventListener('click', () => panes.forEach(p => p.newChat()));
 
   window.addEventListener('message', e => {
     const pane = panes.find(p => p.iframe.contentWindow === e.source);
-    if (!pane) return;
-    if (e.data?.type === 'aiviewer-status') pane.setStatus(e.data.text, e.data.kind);
+    if (!pane?.site) return;
+    if (e.data?.type === 'aiviewer-status') pane.setStatus(e.data.text, e.data.kind, e.data.detail);
+    else if (e.data?.type === 'aiviewer-ready') pane.post({ type: 'aiviewer-watch-draft' });
+    else if (e.data?.type === 'aiviewer-draft-found') pane.clearDraft();
+    else if (e.data?.type === 'aiviewer-draft-cleared') pane.onDraftCleared();
+    else if (e.data?.type === 'aiviewer-check') pane.onChecked(e.data.id, e.data.rejected);
     else if (e.data?.type === 'aiviewer-login' && e.origin === location.origin) pane.openLogin();
   });
   document.addEventListener('keydown', e => {

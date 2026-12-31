@@ -1,11 +1,12 @@
 {
-  "_comment": "Edit this to add AI sites (also add the domain to host_permissions and content_scripts.matches in manifest.json). input = selectors for the prompt box, send = selectors for the send button (tried in order). If no send button is found, Enter is pressed.",
+  "_comment": "Edit this to add AI sites (also add the domain to host_permissions and content_scripts.matches in manifest.json). input = selectors for the prompt box, send = selectors for the send button (tried in order). If no send button is found, Enter is pressed. reject (optional) = file extensions the site doesn't take, for sites that don't list accepted types on their file input.",
   "sites": [
     {
       "name": "ChatGPT",
       "url": "https://chatgpt.com/",
       "input": ["#prompt-textarea", "div.ProseMirror[contenteditable='true']"],
-      "send": ["#composer-submit-button", "button[data-testid='send-button']", "button[type='submit'][aria-label='보내기']", "button[type='submit'][aria-label='Send prompt' i]", "button[type='submit'][aria-label='Send' i]"]
+      "send": ["#composer-submit-button", "button[data-testid='send-button']", "button[type='submit'][aria-label='보내기']", "button[type='submit'][aria-label='Send prompt' i]", "button[type='submit'][aria-label='Send' i]"],
+      "reject": [".gdoc", ".gsheet", ".gslides"]
     },
     {
       "name": "Gemini",

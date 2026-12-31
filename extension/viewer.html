@@ -24,14 +24,15 @@
     <div class="composer" id="main-composer">
       <div class="targets" id="targets"></div>
       <div class="attachments"></div>
+      <div class="attach-notice" role="status"></div>
       <div class="composer-row">
-        <button class="icon-btn attach" title="이미지·PDF 첨부 (붙여넣기·끌어다 놓기도 됩니다)"><i data-icon="paperclip"></i></button>
-        <input type="file" accept="image/*,application/pdf" multiple hidden>
+        <button class="icon-btn attach" title="파일 첨부 (붙여넣기·끌어다 놓기도 됩니다)"><i data-icon="paperclip"></i></button>
+        <input type="file" multiple hidden>
         <textarea id="main-input" rows="1" placeholder="모든 AI에게 한 번에 질문하기"></textarea>
         <button class="send-btn lg" id="main-send" title="전송"><i data-icon="send"></i></button>
       </div>
     </div>
-    <div class="hint">Enter 전송 · Shift+Enter 줄바꿈 · 이미지·PDF는 붙여넣기·끌어다 놓기 · Esc 크게 보기 해제</div>
+    <div class="hint">Enter 전송 · Shift+Enter 줄바꿈 · 파일은 붙여넣기·끌어다 놓기 · Esc 크게 보기 해제</div>
   </footer>
 
   <template id="pane-tpl">
@@ -52,6 +53,7 @@
         <button class="icon-btn new-chat" title="새 채팅"><i data-icon="pen"></i></button>
         <button class="icon-btn maximize" title="크게 보기"><i class="when-normal" data-icon="maximize"></i><i class="when-max" data-icon="minimize"></i></button>
       </div>
+      <div class="pane-notice" role="alert"><span></span><button title="닫기"><i data-icon="x"></i></button></div>
       <div class="pane-body">
         <iframe allow="clipboard-read; clipboard-write; microphone"></iframe>
         <div class="picker">
@@ -61,8 +63,9 @@
       </div>
       <div class="pane-composer">
         <div class="attachments"></div>
-        <button class="icon-btn attach" title="이미지·PDF 첨부 (붙여넣기·끌어다 놓기도 됩니다)"><i data-icon="paperclip"></i></button>
-        <input type="file" accept="image/*,application/pdf" multiple hidden>
+        <div class="attach-notice" role="status"></div>
+        <button class="icon-btn attach" title="파일 첨부 (붙여넣기·끌어다 놓기도 됩니다)"><i data-icon="paperclip"></i></button>
+        <input type="file" multiple hidden>
         <textarea rows="1" placeholder="이 AI에게만 보내기"></textarea>
         <button class="send-btn" title="전송"><i data-icon="send"></i></button>
       </div>

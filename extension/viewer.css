@@ -115,6 +115,17 @@ i[data-icon] { display: contents; }
 .status.ok { color: var(--ok); }
 .status.warn { color: var(--warn); }
 
+.pane-notice {
+  display: flex; align-items: flex-start; gap: 8px; flex: none; padding: 8px 10px;
+  border-bottom: 1px solid var(--border); background: var(--surface-2);
+  color: var(--warn); font-size: 12px; overflow-wrap: anywhere;
+}
+.pane-notice:has(span:empty) { display: none; }
+.pane-notice span { flex: 1; min-width: 0; max-height: 84px; overflow-y: auto; }
+.pane-notice button { flex: none; padding: 1px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.pane-notice button:hover { color: var(--text); }
+.pane-notice svg { width: 14px; height: 14px; }
+
 .icon-btn {
   width: 30px; height: 30px; flex: none; display: grid; place-items: center;
   border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer;
@@ -200,17 +211,20 @@ textarea::placeholder { color: var(--muted); }
 .chip:not(.on) img { filter: grayscale(1); opacity: .5; }
 .hint { font-size: 11px; color: var(--muted); }
 
-/* Attachments (images, PDF) */
+/* Attachments */
 .attach { align-self: flex-end; }
 .composer .attach { width: 36px; height: 36px; }
 .composer .attach svg { width: 18px; height: 18px; }
 .attachments { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
 .attachments:empty { display: none; }
 .composer .attachments { padding: 0 0 8px 6px; }
+.attach-notice { flex-basis: 100%; min-width: 0; font-size: 12px; color: var(--warn); overflow-wrap: anywhere; max-height: 72px; overflow-y: auto; }
+.attach-notice:empty { display: none; }
+.composer .attach-notice { padding: 0 0 6px 6px; }
 .thumb { position: relative; width: 52px; height: 52px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb.doc { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 5px; background: var(--surface-2); }
-.thumb.doc b { font-size: 11px; color: var(--warn); }
+.thumb.doc b { font-size: 11px; color: var(--accent-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumb.doc span { font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumb button {
   position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; display: grid; place-items: center;
